@@ -1,0 +1,22 @@
+# Python build & cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Saved Pi camera test photos & local user settings
+real_photos/
+settings.json
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

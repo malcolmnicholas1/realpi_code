@@ -35,9 +35,19 @@ FILLS_HOOP = 0.90
 
 
 # ----- 🕵️ The Detective -----
-# Give it a picture. It gives back "cube", "sphere", "pyramid",
-# "nothing", or "unknown".
-def detect_shape(picture):
+# Give it a picture (and optional custom settings). It gives back "cube",
+# "sphere", "pyramid", "nothing", or "unknown".
+def detect_shape(picture, options=None):
+    if picture is None:
+        return "nothing"
+
+    opts = options or {}
+    smallest_shape = opts.get("smallest_shape", SMALLEST_SHAPE)
+    straighten = opts.get("straighten", STRAIGHTEN)
+    round_enough = opts.get("round_enough", ROUND_ENOUGH)
+    square_enough = opts.get("square_enough", SQUARE_ENOUGH)
+    fills_hoop = opts.get("fills_hoop", FILLS_HOOP)
+
     # Step 1: 🖤⚪ Make it gray, then pure black and white.
     #         Anything brighter than 127 becomes white (255). The rest becomes black (0).
     gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
@@ -51,13 +61,15 @@ def detect_shape(picture):
     #         Pick the BIGGEST outline. That's our shape!
     biggest = max(outlines, key=cv2.contourArea)
     area = cv2.contourArea(biggest)
-    if area < SMALLEST_SHAPE:
+    if area < smallest_shape:
         return "nothing"   # just a speck, not a real shape
 
     # Step 3: 📐 Straighten the wiggly outline into straight lines,
     #         then count the corners.
     around = cv2.arcLength(biggest, True)   # the distance all the way around
-    straight = cv2.approxPolyDP(biggest, STRAIGHTEN * around, True)
+    if around == 0:
+        return "nothing"
+    straight = cv2.approxPolyDP(biggest, straighten * around, True)
     corners = len(straight)
 
     # Step 4: 🏷️ Name the shape!
@@ -69,7 +81,7 @@ def detect_shape(picture):
         _, (width, height), _ = cv2.minAreaRect(biggest)
         long_side = max(width, height)
         short_side = min(width, height)
-        if long_side <= SQUARE_ENOUGH * short_side:
+        if short_side > 0 and long_side <= square_enough * short_side:
             return "cube"
         return "unknown"   # a long rectangle (maybe a cylinder!) ➡️ ♻️ Recycle
 
@@ -82,9 +94,9 @@ def detect_shape(picture):
     #    how much of that circle the shape fills up.
     _, radius = cv2.minEnclosingCircle(biggest)
     hoop_area = math.pi * radius * radius
-    fills = area / hoop_area
+    fills = area / hoop_area if hoop_area > 0 else 0
 
-    if roundness > ROUND_ENOUGH and fills > FILLS_HOOP:
+    if roundness > round_enough and fills > fills_hoop:
         return "sphere"
 
     return "unknown"   # a shape we don't know ➡️ ♻️ Recycle
@@ -96,19 +108,24 @@ def detect_shape(picture):
 if __name__ == "__main__":
     import glob
     import os
+    from camera import find_photo_folder
 
-    right = 0
-    photos = sorted(glob.glob("test_photos/*.png"))
-    for path in photos:
-        name = os.path.basename(path)
-        # The right answer is the start of the file name, like "cube" in "cube_big.png"
-        answer = name.split("_")[0].replace(".png", "")
-        guess = detect_shape(cv2.imread(path))
-        if guess == answer:
-            right = right + 1
-            mark = "✅"
-        else:
-            mark = "❌"
-        print(f"{mark} {name:28}  Detective says: {guess}")
+    folder = find_photo_folder()
+    photos = sorted(glob.glob(os.path.join(folder, "*.png")))
+    if not photos:
+        print(f"🤷 No .png practice photos found in {folder}!")
+    else:
+        right = 0
+        for path in photos:
+            name = os.path.basename(path)
+            # The right answer is the start of the file name, like "cube" in "cube_big.png"
+            answer = name.split("_")[0].replace(".png", "")
+            guess = detect_shape(cv2.imread(path))
+            if guess == answer:
+                right = right + 1
+                mark = "✅"
+            else:
+                mark = "❌"
+            print(f"{mark} {name:28}  Detective says: {guess}")
 
-    print(f"\n🕵️ The Detective got {right} out of {len(photos)} right!")
+        print(f"\n🕵️ The Detective got {right} out of {len(photos)} right!")

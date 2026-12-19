@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "realpi-code"
+version = "1.0.0"
+description = "Destination Imagination Raspberry Pi shape-sorting machine (cubes, spheres, and pyramids) with a kid-friendly terminal UI."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+laptop = [
+    "opencv-python>=4.5",
+]
+
+[project.scripts]
+realpi-sort = "main:main"
+realpi-test = "pi_parts_test:main"
+
+[tool.setuptools]
+py-modules = [
+    "main",
+    "camera",
+    "shape_detector",
+    "voter",
+    "motors_and_sensors",
+    "pi_parts_test",
+    "settings",
+    "tui",
+]
+
+[tool.setuptools.data-files]
+"share/realpi_code/test_photos" = [
+    "test_photos/cube_big.png",
+    "test_photos/cube_small.png",
+    "test_photos/cube_tilted.png",
+    "test_photos/sphere_big.png",
+    "test_photos/sphere_small.png",
+    "test_photos/sphere_offcenter.png",
+    "test_photos/pyramid_big.png",
+    "test_photos/pyramid_small.png",
+    "test_photos/pyramid_tilted.png",
+    "test_photos/unknown_rectangle.png",
+]
