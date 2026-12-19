@@ -1,0 +1,114 @@
+# 🕵️ shape_detector.py: The Detective of Our Sorting Machine!
+#
+# The Detective looks at ONE picture and figures out the shape.
+# It does it in 4 steps:
+#   1. 🖤⚪ Make the picture pure black and white
+#   2. ✏️ Trace the outline of the white shape
+#   3. 📐 Straighten the outline and count its corners
+#   4. 🏷️ Name the shape:
+#        3 corners ➡️ pyramid    4 corners ➡️ cube    round ➡️ sphere
+#
+# If there's no shape at all, it says "nothing" (so it goes to ♻️ Recycle).
+# If it's a shape we don't know, it says "unknown" (also ♻️ Recycle).
+
+import math
+import cv2   # OpenCV: our picture tool
+
+# ----- ⚙️ Detective Settings -----
+# Shapes smaller than this many pixels are just specks of dust. Ignore them!
+SMALLEST_SHAPE = 300
+
+# How fussy to be when straightening the outline.
+# Bigger number = straighter lines = fewer corners.
+STRAIGHTEN = 0.04
+
+# How round something must be to count as a sphere (a perfect circle = 1.0).
+ROUND_ENOUGH = 0.80
+
+# 🆕 Clue 1 (Quick Win T-5): A cube's sides are all the same length.
+# The long side can be at most this many times longer than the short side.
+SQUARE_ENOUGH = 1.25
+
+# 🆕 Clue 2 (Quick Win T-5): A sphere fills up its whole "hula hoop"
+# (the smallest circle that fits around it). A hexagon leaves gaps!
+FILLS_HOOP = 0.90
+
+
+# ----- 🕵️ The Detective -----
+# Give it a picture. It gives back "cube", "sphere", "pyramid",
+# "nothing", or "unknown".
+def detect_shape(picture):
+    # Step 1: 🖤⚪ Make it gray, then pure black and white.
+    #         Anything brighter than 127 becomes white (255). The rest becomes black (0).
+    gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+    _, black_and_white = cv2.threshold(gray, 127, 255, cv2.THRESH_BINARY)
+
+    # Step 2: ✏️ Trace the outlines of all the white blobs.
+    outlines, _ = cv2.findContours(black_and_white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if len(outlines) == 0:
+        return "nothing"
+
+    #         Pick the BIGGEST outline. That's our shape!
+    biggest = max(outlines, key=cv2.contourArea)
+    area = cv2.contourArea(biggest)
+    if area < SMALLEST_SHAPE:
+        return "nothing"   # just a speck, not a real shape
+
+    # Step 3: 📐 Straighten the wiggly outline into straight lines,
+    #         then count the corners.
+    around = cv2.arcLength(biggest, True)   # the distance all the way around
+    straight = cv2.approxPolyDP(biggest, STRAIGHTEN * around, True)
+    corners = len(straight)
+
+    # Step 4: 🏷️ Name the shape!
+    if corners == 3:
+        return "pyramid"
+    if corners == 4:
+        # 🆕 Clue 1: Is it a SQUARE, or a long rectangle?
+        #    Measure the box that fits tightly around it (even if it's tilted).
+        _, (width, height), _ = cv2.minAreaRect(biggest)
+        long_side = max(width, height)
+        short_side = min(width, height)
+        if long_side <= SQUARE_ENOUGH * short_side:
+            return "cube"
+        return "unknown"   # a long rectangle (maybe a cylinder!) ➡️ ♻️ Recycle
+
+    #         Lots of corners? Check how ROUND it is.
+    #         (This roundness math gives 1.0 for a perfect circle.)
+    roundness = 4 * math.pi * area / (around * around)
+
+    # 🆕 Clue 2: Does it fill its hula hoop?
+    #    Find the smallest circle that fits around the shape, then check
+    #    how much of that circle the shape fills up.
+    _, radius = cv2.minEnclosingCircle(biggest)
+    hoop_area = math.pi * radius * radius
+    fills = area / hoop_area
+
+    if roundness > ROUND_ENOUGH and fills > FILLS_HOOP:
+        return "sphere"
+
+    return "unknown"   # a shape we don't know ➡️ ♻️ Recycle
+
+
+# ----- 🧪 Test Button -----
+# This part only runs when you run shape_detector.py by itself.
+# It shows the Detective every practice photo and checks its answers!
+if __name__ == "__main__":
+    import glob
+    import os
+
+    right = 0
+    photos = sorted(glob.glob("test_photos/*.png"))
+    for path in photos:
+        name = os.path.basename(path)
+        # The right answer is the start of the file name, like "cube" in "cube_big.png"
+        answer = name.split("_")[0].replace(".png", "")
+        guess = detect_shape(cv2.imread(path))
+        if guess == answer:
+            right = right + 1
+            mark = "✅"
+        else:
+            mark = "❌"
+        print(f"{mark} {name:28}  Detective says: {guess}")
+
+    print(f"\n🕵️ The Detective got {right} out of {len(photos)} right!")
