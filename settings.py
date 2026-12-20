@@ -79,6 +79,7 @@ FIELD_LIMITS = {
     "bucket_hold_time": (0.0, 30.0, float, "Bucket hold time in seconds"),
     "pictures_per_shape": (1, 15, int, "Pictures taken per shape"),
     "smallest_shape": (10, 50000, int, "Smallest shape area (pixels)"),
+    "brightness_threshold": (0, 254, int, "Brightness threshold (0 = Auto Otsu, 1-254 = manual)"),
     "straighten": (0.005, 0.25, float, "Outline straighten factor"),
     "square_enough": (1.0, 3.0, float, "Max cube length-to-width ratio"),
     "round_enough": (0.1, 1.0, float, "Min sphere roundness (0.1 to 1.0)"),
@@ -123,6 +124,7 @@ class MachineSettings:
 
     # 🕵️ Detective Settings (Advanced)
     smallest_shape: int = 300
+    brightness_threshold: int = 0   # 0 = Auto (Otsu), or 1-254 for a manual cutoff
     straighten: float = 0.04
     square_enough: float = 1.25
     round_enough: float = 0.80
@@ -153,6 +155,7 @@ class MachineSettings:
     def detector_options(self):
         return {
             "smallest_shape": self.smallest_shape,
+            "brightness_threshold": self.brightness_threshold,
             "straighten": self.straighten,
             "square_enough": self.square_enough,
             "round_enough": self.round_enough,

@@ -18,6 +18,16 @@ import cv2   # OpenCV: our picture tool
 # Shapes smaller than this many pixels are just specks of dust. Ignore them!
 SMALLEST_SHAPE = 300
 
+# Brightness cutoff for turning the picture black-and-white:
+#   0      = Auto (Otsu) — automatically picks the best cutoff for the room's lighting!
+#   1-254  = Manual cutoff (for example, 127)
+BRIGHTNESS_THRESHOLD = 0
+
+# In Auto mode, an empty dark background has almost no bright-vs-dark contrast.
+# If the difference between the brightest and darkest pixel is smaller than this,
+# we know there is no real shape in the picture.
+MIN_CONTRAST = 35
+
 # How fussy to be when straightening the outline.
 # Bigger number = straighter lines = fewer corners.
 STRAIGHTEN = 0.04
@@ -43,15 +53,33 @@ def detect_shape(picture, options=None):
 
     opts = options or {}
     smallest_shape = opts.get("smallest_shape", SMALLEST_SHAPE)
+    brightness_threshold = opts.get("brightness_threshold", BRIGHTNESS_THRESHOLD)
     straighten = opts.get("straighten", STRAIGHTEN)
     round_enough = opts.get("round_enough", ROUND_ENOUGH)
     square_enough = opts.get("square_enough", SQUARE_ENOUGH)
     fills_hoop = opts.get("fills_hoop", FILLS_HOOP)
 
-    # Step 1: 🖤⚪ Make it gray, then pure black and white.
-    #         Anything brighter than 127 becomes white (255). The rest becomes black (0).
-    gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
-    _, black_and_white = cv2.threshold(gray, 127, 255, cv2.THRESH_BINARY)
+    # Step 1: 🖤⚪ Make it gray, gently blur out tiny camera specks, then turn
+    #         it into pure black and white.
+    if picture.ndim == 3:
+        gray = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = picture
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    if brightness_threshold <= 0:
+        # Auto mode (Otsu): picks a smart cutoff for whatever lighting is in the room!
+        min_val, max_val, _, _ = cv2.minMaxLoc(blurred)
+        if max_val - min_val < MIN_CONTRAST:
+            return "nothing"   # empty/flat background, no shape here
+        _, black_and_white = cv2.threshold(
+            blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+        )
+    else:
+        # Manual mode: anything brighter than brightness_threshold becomes white (255).
+        _, black_and_white = cv2.threshold(
+            blurred, brightness_threshold, 255, cv2.THRESH_BINARY
+        )
 
     # Step 2: ✏️ Trace the outlines of all the white blobs.
     outlines, _ = cv2.findContours(black_and_white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)

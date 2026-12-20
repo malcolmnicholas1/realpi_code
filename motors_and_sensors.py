@@ -127,7 +127,7 @@ servo = None   # 🦷 the servo that turns the pinion gear
 
 # ----- 🔌 Wake Up the Real Parts -----
 # The Boss calls this ONE time, when the machine turns on in a Real Parts mode.
-def start_real_parts():
+def start_real_parts(silent=False):
     global beam, servo   # "global" means: fill in the empty ones up above
 
     if beam is not None and servo is not None:
@@ -137,21 +137,29 @@ def start_real_parts():
     # We bring it in HERE (not at the top) so a laptop never needs it.
     from gpiozero import Button, AngularServo
 
-    # 🔦 The break-beam sensor works like a button:
-    #    beam blocked by a shape = "pressed", beam clear = "released".
-    beam = Button(17, pull_up=True)
+    try:
+        # 🔦 The break-beam sensor works like a button:
+        #    beam blocked by a shape = "pressed", beam clear = "released".
+        #    bounce_time ignores tiny electrical flickers at the edge of a shape!
+        beam = Button(17, pull_up=True, bounce_time=0.03)
 
-    # 🦷 The servo can turn from -90° (all the way LEFT) to 90° (all the way RIGHT).
-    #    The pulse widths are the "secret code" our servo understands.
-    #    (These numbers work for SG90 and MG90S servos.)
-    servo = AngularServo(
-        18,
-        min_angle=-90,
-        max_angle=90,
-        min_pulse_width=0.0005,
-        max_pulse_width=0.0025,
-    )
-    print("🔌 Real sensor and servo are ready!")
+        # 🦷 The servo can turn from -90° (all the way LEFT) to 90° (all the way RIGHT).
+        #    The pulse widths are the "secret code" our servo understands.
+        #    (These numbers work for SG90 and MG90S servos.)
+        servo = AngularServo(
+            18,
+            min_angle=-90,
+            max_angle=90,
+            min_pulse_width=0.0005,
+            max_pulse_width=0.0025,
+        )
+    except Exception:
+        # Clean up any pin that already opened so we don't leak GPIO resources
+        stop_real_parts()
+        raise
+
+    if not silent:
+        print("🔌 Real sensor and servo are ready!")
 
 
 # ----- 😴 Turn Off the Real Parts Safely -----
@@ -182,6 +190,10 @@ def stop_real_parts():
 # Press Ctrl+C (or Q in the TUI) to turn the machine off.
 # Returns True if a shape is coming, or False if we should stop.
 def real_wait_for_shape(stop_event=None, manual_trigger=None, silent=False):
+    if beam is None:
+        raise RuntimeError(
+            "Real break-beam sensor is not started yet! Call start_real_parts() first."
+        )
     if not silent:
         print("\n🔦 Waiting for a shape to break the beam... (press Ctrl+C to stop)")
 
@@ -225,6 +237,10 @@ def real_wait_for_shape(stop_event=None, manual_trigger=None, silent=False):
 # ----- 🦷 The Real Bucket Slider -----
 # Turns the servo to an angle, which slides the buckets on the rack.
 def real_move_buckets(angle, bucket_name, home_angle=0, silent=False):
+    if servo is None:
+        raise RuntimeError(
+            "Real servo is not started yet! Call start_real_parts() first."
+        )
     if not silent:
         print(f"🦷 The servo slides the {bucket_name} bucket under the drop! (servo {angle}°)")
     servo.angle = angle

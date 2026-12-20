@@ -92,7 +92,7 @@ PICTURE_SIZE = (320, 240)
 
 # ----- 🔌 Wake Up the Real Camera -----
 # The Boss calls this ONE time, when the machine turns on in a Real Camera mode.
-def start_real_camera():
+def start_real_camera(silent=False):
     global real_camera   # "global" means: fill in the empty one up above
 
     if real_camera is not None:
@@ -102,15 +102,21 @@ def start_real_camera():
     # so a laptop never needs it.
     from picamera2 import Picamera2
 
-    real_camera = Picamera2()
-    # "RGB888" gives pictures in the same color order OpenCV likes.
-    settings = real_camera.create_preview_configuration(
-        main={"size": PICTURE_SIZE, "format": "RGB888"}
-    )
-    real_camera.configure(settings)
-    real_camera.start()
-    time.sleep(2)   # let the camera get used to the light, like blinking your eyes
-    print("📸 Real Pi Camera is ready!")
+    try:
+        real_camera = Picamera2()
+        # "RGB888" gives pictures in the same color order OpenCV likes.
+        settings = real_camera.create_preview_configuration(
+            main={"size": PICTURE_SIZE, "format": "RGB888"}
+        )
+        real_camera.configure(settings)
+        real_camera.start()
+        time.sleep(2)   # let the camera get used to the light, like blinking your eyes
+    except Exception:
+        stop_real_camera()
+        raise
+
+    if not silent:
+        print("📸 Real Pi Camera is ready!")
 
 
 # ----- 😴 Put the Real Camera to Sleep -----
@@ -132,11 +138,16 @@ def stop_real_camera():
 # ----- 📸 Take Real Pictures -----
 # Snaps quick pictures of the shape riding past. Gives back a list of pictures.
 def take_real_pictures(count=None):
+    if real_camera is None:
+        raise RuntimeError(
+            "Real Pi Camera is not started yet! Call start_real_camera() first."
+        )
     num_pictures = PICTURES_PER_SHAPE if count is None else int(count)
     pictures = []
-    for _ in range(num_pictures):
+    for index in range(num_pictures):
         pictures.append(real_camera.capture_array())
-        time.sleep(0.1)   # a tiny pause, so each picture is a little different
+        if index + 1 < num_pictures:
+            time.sleep(0.1)   # a tiny pause between photos, so each picture is a little different
     return pictures
 
 

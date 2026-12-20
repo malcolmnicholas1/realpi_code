@@ -8,6 +8,7 @@
 #   4. Launch the Raspberry Pi Parts Tester right from the menu
 
 from collections import deque
+import os
 import select
 import sys
 import threading
@@ -30,7 +31,7 @@ from rich.table import Table
 from rich.text import Text
 
 import main as boss
-from motors_and_sensors import get_signal_for_bucket, real_wait_for_shape
+from motors_and_sensors import real_wait_for_shape
 import pi_parts_test
 from settings import (
     FIELD_LIMITS,
@@ -400,14 +401,12 @@ def _worker_loop(
 ):
     """Background worker that runs the real sorting loop and feeds live events to the TUI."""
     sorted_count = {"cube": 0, "sphere": 0, "pyramid": 0, "recycle": 0}
-    hardware_started = False
 
     def on_event(stage, message, data):
         state.handle_event(stage, message, data)
 
     try:
         boss.setup_hardware(cfg, on_event=on_event)
-        hardware_started = True
 
         while not stop_event.is_set():
             # Keep local sorted_count synced if user pressed R to reset scoreboard
@@ -439,7 +438,14 @@ def _worker_loop(
             if not got_shape or stop_event.is_set():
                 break
 
-            boss.run_one_cycle(cfg, sorted_count, on_event=on_event, stop_event=stop_event)
+            trigger_time = time.monotonic()
+            boss.run_one_cycle(
+                cfg,
+                sorted_count,
+                on_event=on_event,
+                stop_event=stop_event,
+                trigger_time=trigger_time,
+            )
 
     except Exception as exc:
         mode = cfg.mode_info
@@ -448,22 +454,39 @@ def _worker_loop(
             tip = " (Tip: If you're on a laptop, switch to Mode 1: Full Practice!)"
         on_event("error", f"⚠️ Problem in {mode['name']}: {exc}{tip}", {})
     finally:
-        if hardware_started:
-            boss.teardown_hardware(cfg)
+        # Always clean up any hardware that started, even if setup failed partway
+        boss.teardown_hardware(cfg)
 
 
 def _read_single_key(timeout: float = 0.08):
-    """Non-blocking single-key reader for Linux/macOS terminals."""
+    """Non-blocking single-key reader for Linux/macOS terminals.
+
+    Ignores multi-byte escape sequences (like arrow keys) so bumping an arrow
+    key does not accidentally exit the live dashboard.
+    """
     if not HAS_TERMIOS or not sys.stdin.isatty():
         time.sleep(timeout)
         return None
-    ready, _, _ = select.select([sys.stdin], [], [], timeout)
+    fd = sys.stdin.fileno()
+    ready, _, _ = select.select([fd], [], [], timeout)
     if not ready:
         return None
     try:
-        return sys.stdin.read(1)
+        key = os.read(fd, 1).decode("utf-8", errors="ignore")
     except OSError:
         return None
+
+    if key == "\x1b":
+        extra_ready, _, _ = select.select([fd], [], [], 0.02)
+        if extra_ready:
+            while extra_ready:
+                try:
+                    os.read(fd, 1)
+                except OSError:
+                    break
+                extra_ready, _, _ = select.select([fd], [], [], 0.005)
+            return None
+    return key
 
 
 def run_live_dashboard(console: Console, cfg: MachineSettings):
@@ -581,10 +604,11 @@ def show_mode_picker(console: Console, cfg: MachineSettings):
 def show_advanced_detective_settings(console: Console, cfg: MachineSettings):
     fields = [
         ("1", "smallest_shape", "Dust filter — ignore white blobs smaller than this many pixels"),
-        ("2", "straighten", "Outline straightening factor (bigger = fewer corners)"),
-        ("3", "square_enough", "Max cube length/width ratio (1.0 = perfect square)"),
-        ("4", "round_enough", "Min sphere roundness (1.0 = perfect circle)"),
-        ("5", "fills_hoop", "Min hula-hoop fill ratio for spheres (1.0 = fills whole circle)"),
+        ("2", "brightness_threshold", "Black & white cutoff (0 = Auto Otsu, or 1-254 manual)"),
+        ("3", "straighten", "Outline straightening factor (bigger = fewer corners)"),
+        ("4", "square_enough", "Max cube length/width ratio (1.0 = perfect square)"),
+        ("5", "round_enough", "Min sphere roundness (1.0 = perfect circle)"),
+        ("6", "fills_hoop", "Min hula-hoop fill ratio for spheres (1.0 = fills whole circle)"),
     ]
 
     while True:
@@ -601,12 +625,14 @@ def show_advanced_detective_settings(console: Console, cfg: MachineSettings):
         table.add_column("What It Does")
 
         for key, field_name, desc in fields:
-            table.add_row(key, field_name, str(getattr(cfg, field_name)), desc)
+            val = getattr(cfg, field_name)
+            display_val = "Auto (Otsu)" if field_name == "brightness_threshold" and val == 0 else str(val)
+            table.add_row(key, field_name, display_val, desc)
 
         console.print(table)
         console.print("[dim]Tip: Only tweak these if the Detective is mixing up shapes on the real camera![/dim]\n")
         choice = Prompt.ask(
-            "Pick [bold yellow]1-5[/bold yellow] to change, or [bold]B[/bold] to go back",
+            "Pick [bold yellow]1-6[/bold yellow] to change, or [bold]B[/bold] to go back",
             default="b",
         ).strip().lower()
 
@@ -642,7 +668,7 @@ def show_settings_menu(console: Console, cfg: MachineSettings):
         table.add_row("7", "⏱️ Belt Travel Time", f"{cfg.travel_time} s", "Seconds from camera to bucket drop")
         table.add_row("8", "⏳ Bucket Hold Time", f"{cfg.bucket_hold_time} s", "Pause after drop before sliding home")
         table.add_row("9", "📸 Pictures Per Shape", str(cfg.pictures_per_shape), "3 is great for voting!")
-        table.add_row("A", "🕵️ Detective Clues (Advanced)", "5 settings", "Roundness, squareness, dust size")
+        table.add_row("A", "🕵️ Detective Clues (Advanced)", "6 settings", "Threshold, roundness, squareness, dust size")
         table.add_row("R", "🔄 Reset All to Defaults", "—", "Restore original factory numbers")
         table.add_row("B", "⬅️ Back to Main Menu", "", "")
 

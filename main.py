@@ -97,31 +97,37 @@ def setup_hardware(cfg, on_event=None):
         if on_event is not None:
             on_event(stage, message, data or {})
 
-    if cfg.use_real_parts:
-        emit("starting", "🔌 Waking up the real sensor and servo...")
-        start_real_parts()
-        real_move_buckets(
-            cfg.recycle_angle,
-            "Recycle",
-            home_angle=cfg.recycle_angle,
-            silent=(on_event is not None),
-        )
-        emit(
-            "home",
-            f"🏠 Buckets ready at home ({cfg.recycle_angle}° Recycle).",
-            {"angle": cfg.recycle_angle, "bucket": "Recycle"},
-        )
-    else:
-        emit(
-            "home",
-            f"💡 Pretend Light & Beep ready! Home is {cfg.recycle_angle}° (Recycle).",
-            {"angle": cfg.recycle_angle, "bucket": "Recycle"},
-        )
+    silent = on_event is not None
+    try:
+        if cfg.use_real_parts:
+            emit("starting", "🔌 Waking up the real sensor and servo...")
+            start_real_parts(silent=silent)
+            real_move_buckets(
+                cfg.recycle_angle,
+                "Recycle",
+                home_angle=cfg.recycle_angle,
+                silent=silent,
+            )
+            emit(
+                "home",
+                f"🏠 Buckets ready at home ({cfg.recycle_angle}° Recycle).",
+                {"angle": cfg.recycle_angle, "bucket": "Recycle"},
+            )
+        else:
+            emit(
+                "home",
+                f"💡 Pretend Light & Beep ready! Home is {cfg.recycle_angle}° (Recycle).",
+                {"angle": cfg.recycle_angle, "bucket": "Recycle"},
+            )
 
-    if cfg.use_real_camera:
-        emit("starting", "📸 Waking up the real Pi Camera...")
-        start_real_camera()
-        emit("starting", "📸 Real Pi Camera is ready!")
+        if cfg.use_real_camera:
+            emit("starting", "📸 Waking up the real Pi Camera...")
+            start_real_camera(silent=silent)
+            emit("starting", "📸 Real Pi Camera is ready!")
+    except Exception:
+        # If one part started and another failed, safely clean up everything!
+        teardown_hardware(cfg)
+        raise
 
 
 def teardown_hardware(cfg):
@@ -141,12 +147,17 @@ def teardown_hardware(cfg):
         stop_real_camera()
 
 
-def run_one_cycle(cfg, sorted_count, on_event=None, stop_event=None):
+def run_one_cycle(cfg, sorted_count, on_event=None, stop_event=None, trigger_time=None):
     """Run one complete sort cycle (Camera → Detective → Voter → Buckets → Home).
 
     Calls on_event(stage, message, data) at every step so the Terminal UI
     (or plain-text runner) can show live progress!
+    If `trigger_time` is provided (from time.monotonic() when the beam broke),
+    belt travel waiting subtracts the time already spent photographing,
+    detecting, and moving the servo so total drop timing matches travel_time.
     """
+    cycle_start = time.monotonic() if trigger_time is None else trigger_time
+
     def emit(stage, message, data=None):
         if on_event is not None:
             on_event(stage, message, data or {})
@@ -244,13 +255,21 @@ def run_one_cycle(cfg, sorted_count, on_event=None, stop_event=None):
             else:
                 move_buckets(cfg.recycle_angle, "Recycle", sound_enabled=cfg.sound_enabled, flash=True)
 
-    # ⏱️ Step 6: Wait for the shape to reach the end of the belt and drop in
+    # ⏱️ Step 6: Wait the REMAINING belt travel time for the shape to drop in
+    #    (subtracting time already spent taking photos, thinking, and sliding the servo!)
+    elapsed = time.monotonic() - cycle_start
+    remaining_travel = max(0.0, cfg.travel_time - elapsed)
     emit(
         "dropping",
-        f"⏱️ Waiting {cfg.travel_time:.1f}s for the shape to drop into {bucket_label}...",
-        {"travel_time": cfg.travel_time, "bucket": bucket_label, "angle": target_angle},
+        f"⏱️ Waiting {remaining_travel:.1f}s remaining (of {cfg.travel_time:.1f}s) for the shape to drop into {bucket_label}...",
+        {
+            "travel_time": cfg.travel_time,
+            "remaining_travel": remaining_travel,
+            "bucket": bucket_label,
+            "angle": target_angle,
+        },
     )
-    if not sleep_interruptible(cfg.travel_time, stop_event):
+    if not sleep_interruptible(remaining_travel, stop_event):
         return None
 
     # 🏠 Step 7: Slide back home to Recycle, and add it to the scoreboard
@@ -312,7 +331,13 @@ def run_plain_mode(cfg):
                 print("🤖 Sorting machine is OFF. Bye!")
                 break
 
-            run_one_cycle(cfg, sorted_count, on_event=plain_event)
+            trigger_time = time.monotonic()
+            run_one_cycle(
+                cfg,
+                sorted_count,
+                on_event=plain_event,
+                trigger_time=trigger_time,
+            )
 
             # 📊 Show the scoreboard
             print(

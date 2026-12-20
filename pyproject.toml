@@ -16,6 +16,9 @@ dependencies = [
 laptop = [
     "opencv-python>=4.5",
 ]
+dev = [
+    "pytest>=7.0",
+]
 
 [project.scripts]
 realpi-sort = "main:main"
@@ -46,3 +49,6 @@ py-modules = [
     "test_photos/pyramid_tilted.png",
     "test_photos/unknown_rectangle.png",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
